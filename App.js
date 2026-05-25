@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { FlatList, StyleSheet, View } from "react-native";
 import {
   Appbar,
@@ -11,7 +12,10 @@ import {
 } from "react-native-paper";
 import myColors from "./assets/colors.json";
 import myColorsDark from "./assets/colorsDark.json";
+import * as Location from 'expo-location';
+import openDB from './db';
 
+const db = openDB();
 export default function App() {
   const [isSwitchOn, setIsSwitchOn] = useState(false); // variável para controle do darkMode
   const [isLoading, setIsLoading] = useState(false); // variável para controle do loading do button
@@ -26,41 +30,56 @@ export default function App() {
   });
 
   // load darkMode from AsyncStorage
-  async function loadDarkMode() {}
+  async function loadDarkMode() {
+    try {
+    const value = await AsyncStorage.getItem('@darkMode');
+    if (value !== null) {
+      setIsSwitchOn(value === 'true');
+    }
+  } catch (e) {}
+  }
 
   // darkMode switch event
   async function onToggleSwitch() {
-    setIsSwitchOn(!isSwitchOn);
+    const newValue = !isSwitchOn;
+    setIsSwitchOn(newValue);
+    try {
+      await AsyncStorage.setItem('@darkMode', String(newValue));
+    } catch (e) {}
   }
 
   // get location (bottao capturar localização)
   async function getLocation() {
     setIsLoading(true);
 
-    // Localização fake, substituir por localização real do dispositivo
+    let {status} = await Location.requestForegroundPermissionsAsync();
+    if (status !== 'granted') {
+      setIsLoading(false);
+      return
+    }
+
+    const location = await Location.getCurrentPositionAsync({});
     const coords = {
-      latitude: -23.5505199,
-      longitude: -46.6333094,
+      latitude: location.coords.latitude,
+      longitude: location.coords.longitude,
     };
 
+    db.withTransactionSync(() => {
+      db.runSync(
+        'INSERT INTO locations (latitude, longitude) VALUES (?, ?)',
+        [coords.latitude, coords.longitude]
+      );
+    });
+
+    loadLocations();
     setIsLoading(false);
   }
 
   // load locations from db sqlite - faz a leitura das localizações salvas no banco de dados
   async function loadLocations() {
     setIsLoading(true);
-
-    // generate fake locations
-    const locations = [];
-    for (let i = 0; i < 5; i++) {
-      locations.push({
-        id: i,
-        latitude: -23.5505199 + i,
-        longitude: -46.6333094 + i,
-      });
-    }
-
-    setLocations(locations);
+    const rows = db.getAllSync('SELECT * FROM locations', []);
+    setLocations(rows);
     setIsLoading(false);
   }
 
